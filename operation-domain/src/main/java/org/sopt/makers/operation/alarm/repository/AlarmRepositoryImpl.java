@@ -22,6 +22,7 @@ public class AlarmRepositoryImpl implements AlarmCustomRepository {
         return queryFactory
                 .selectFrom(alarm)
                 .where(
+                        alarm.noticeId.isNull(),
                         generationEq(generation),
                         statusEq(status)
                 )
@@ -37,6 +38,7 @@ public class AlarmRepositoryImpl implements AlarmCustomRepository {
                 .select(alarm.count())
                 .from(alarm)
                 .where(
+                        alarm.noticeId.isNull(),
                         generationEq(generation),
                         statusEq(status)
                 )

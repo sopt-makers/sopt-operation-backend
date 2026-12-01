@@ -87,6 +87,12 @@ public class ErrorHandler {
         return ApiResponseUtil.failure(ex.getFailureCode());
     }
 
+    @ExceptionHandler(NoticeException.class)
+    public ResponseEntity<BaseResponse<?>> noticeException(NoticeException ex) {
+        log.error(ex.getMessage());
+        return ApiResponseUtil.failure(ex.getFailureCode());
+    }
+
     @ExceptionHandler(AttendanceException.class)
     public ResponseEntity<BaseResponse<?>> attendanceException(AttendanceException ex) {
         log.error(ex.getMessage());

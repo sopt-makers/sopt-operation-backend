@@ -82,4 +82,16 @@ public class AlarmTarget {
                 .build();
     }
 
+    /**
+     * 이 발송을 받은 사용자인지 확인한다.
+     * 전체 발송(ALL)은 파트와 관계없이 push가 sendAll로 앱 사용자 전원에게 보낸다.
+     * targets에는 operation member만 들어가므로, ALL이면 targets를 보지 않는다.
+     */
+    public boolean includes(String userId) {
+        if (AlarmTargetType.ALL.equals(this.targetType)) {
+            return true;
+        }
+        return targetIds != null && targetIds.contains(userId);
+    }
+
 }

@@ -22,7 +22,8 @@ public record ScheduleAlarmRequest(
         AlarmLinkType linkType,
         AlarmTargetType targetType,
         List<String> targets,
-        LocalDateTime scheduleDateTime
+        LocalDateTime scheduleDateTime,
+        Long noticeId
 ) implements AlarmRequest {
     public static ScheduleAlarmRequest of(Alarm alarm) {
         return ScheduleAlarmRequest.builder()
@@ -35,6 +36,7 @@ public record ScheduleAlarmRequest(
                 .targetType(alarm.getTarget().getTargetType())
                 .targets(alarm.getTarget().getTargetIds())
                 .scheduleDateTime(alarm.getIntendedAt())
+                .noticeId(alarm.getNoticeId())
                 .build();
     }
 }

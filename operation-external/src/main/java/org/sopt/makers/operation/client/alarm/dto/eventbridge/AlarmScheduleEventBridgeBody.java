@@ -12,6 +12,7 @@ public record AlarmScheduleEventBridgeBody(
         String content,
         AlarmCategory category,
         String deepLink,
-        String webLink
+        String webLink,
+        Long noticeId
 ) {
 }
