@@ -69,6 +69,9 @@ class InstantAlarmSender implements AlarmSender{
         if (!isTargetAll) {
             body.put("userIds", instantRequest.targets());
         }
+        if (Objects.nonNull(instantRequest.noticeId())) {
+            body.put("noticeId", instantRequest.noticeId());
+        }
         if (isWebLink) {
             body.put("webLink", instantRequest.link());
         } else if (isAppLink) {

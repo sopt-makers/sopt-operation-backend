@@ -27,4 +27,8 @@ public class AlarmManager {
         scheduleAlarmDeleter.deleteAlarm(alarmId, scheduleDateTime);
     }
 
+    public void reschedule(ScheduleAlarmRequest alarmRequest, LocalDateTime previousScheduleDateTime) {
+        scheduleAlarmSender.reschedule(alarmRequest, previousScheduleDateTime);
+    }
+
 }

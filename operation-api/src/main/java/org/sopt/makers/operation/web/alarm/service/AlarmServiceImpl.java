@@ -1,28 +1,23 @@
 package org.sopt.makers.operation.web.alarm.service;
 
+import static org.sopt.makers.operation.code.failure.AlarmFailureCode.INVALID_OFFICIAL_NOTICE_CATEGORY;
+import static org.sopt.makers.operation.code.failure.AlarmFailureCode.NOT_DELETABLE_NOTICE_ALARM;
 import static org.sopt.makers.operation.code.failure.AlarmFailureCode.NOT_FOUND_ALARM;
-import static org.sopt.makers.operation.code.failure.AlarmFailureCode.INVALID_ALARM_TARGET_TYPE;
 import static org.sopt.makers.operation.constant.AlarmConstant.ALARM_RESPONSE_DATE_FORMAT;
 import static org.sopt.makers.operation.constant.AlarmConstant.ALARM_RESPONSE_TIME_FORMAT;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.val;
 
 import org.sopt.makers.operation.alarm.domain.Alarm;
+import org.sopt.makers.operation.alarm.domain.AlarmCategory;
 import org.sopt.makers.operation.alarm.domain.AlarmStatus;
-import org.sopt.makers.operation.alarm.domain.AlarmTarget;
-import org.sopt.makers.operation.alarm.domain.AlarmTargetType;
 import org.sopt.makers.operation.alarm.repository.AlarmRepository;
 import org.sopt.makers.operation.client.alarm.dto.InstantAlarmRequest;
 import org.sopt.makers.operation.client.alarm.dto.ScheduleAlarmRequest;
-import org.sopt.makers.operation.member.domain.Member;
-import org.sopt.makers.operation.member.repository.MemberRepository;
 
-import org.sopt.makers.operation.config.ValueConfig;
 import org.sopt.makers.operation.client.alarm.AlarmManager;
 import org.sopt.makers.operation.exception.AlarmException;
 
@@ -43,17 +38,17 @@ public class AlarmServiceImpl implements AlarmService {
     private static final String DATETIME_FORMAT = String.join(" ", ALARM_RESPONSE_DATE_FORMAT, ALARM_RESPONSE_TIME_FORMAT);
 
     private final AlarmRepository alarmRepository;
-    private final MemberRepository memberRepository;
+    private final AlarmTargetResolver alarmTargetResolver;
     private final AlarmManager alarmManager;
-    private final ValueConfig valueConfig;
 
     @Override
     @Transactional
     public AlarmCreateResponse sendInstantAlarm(AlarmInstantSendRequest request) {
         val alarm = request.toEntity();
+        rejectOfficialNoticeCategory(alarm);
         val alarmTarget = alarm.getTarget();
 
-        alarmTarget.setTargetIds(extractTargetIds(alarmTarget));
+        alarmTarget.setTargetIds(alarmTargetResolver.resolveTargetIds(alarmTarget));
 
         val alarmRequest = InstantAlarmRequest.of(alarm);
 
@@ -67,8 +62,9 @@ public class AlarmServiceImpl implements AlarmService {
     @Transactional
     public AlarmCreateResponse sendScheduleAlarm(AlarmScheduleSendRequest request) {
         val alarm = request.toEntity();
+        rejectOfficialNoticeCategory(alarm);
         val alarmTarget = alarm.getTarget();
-        alarmTarget.setTargetIds(extractTargetIds(alarmTarget));
+        alarmTarget.setTargetIds(alarmTargetResolver.resolveTargetIds(alarmTarget));
         val savedAlarm = alarmRepository.save(alarm);
 
         val scheduleAlarmRequest = ScheduleAlarmRequest.of(savedAlarm);
@@ -100,6 +96,9 @@ public class AlarmServiceImpl implements AlarmService {
     @Transactional
     public void deleteAlarm(long alarmId) {
         val alarm = findAlarm(alarmId);
+        if (alarm.isNoticeAlarm()) {
+            throw new AlarmException(NOT_DELETABLE_NOTICE_ALARM);
+        }
         val isScheduledAlarm = alarm.getStatus().equals(AlarmStatus.SCHEDULED);
 
         alarmRepository.delete(alarm);
@@ -116,26 +115,17 @@ public class AlarmServiceImpl implements AlarmService {
         alarm.updateStatusToComplete(sendAtDateTime);
     }
 
+    /**
+     * 일반 알림으로 공식 공지 카테고리를 보내면 noticeId가 없는 공식 공지가 생겨 앱에서 열 수 없다.
+     */
+    private static void rejectOfficialNoticeCategory(Alarm alarm) {
+        if (AlarmCategory.OFFICIAL_NOTICE.equals(alarm.getContent().getCategory())) {
+            throw new AlarmException(INVALID_OFFICIAL_NOTICE_CATEGORY);
+        }
+    }
+
     private Alarm findAlarm(long id) {
         return alarmRepository.findById(id)
                 .orElseThrow(() -> new AlarmException(NOT_FOUND_ALARM));
-    }
-
-    private List<String> extractTargetIds(AlarmTarget target) {
-        val targetType = target.getTargetType();
-        if (targetType.equals(AlarmTargetType.CSV)) {
-            return target.getTargetIds();
-        }
-
-        val members = switch (targetType) {
-            case ALL -> memberRepository.findAll();
-            case ACTIVE -> memberRepository.find(valueConfig.getGENERATION(), target.getTargetPart().toPartDomain());
-            default -> throw new AlarmException(INVALID_ALARM_TARGET_TYPE);
-        };
-        return members.stream()
-                .map(Member::getId)
-                .filter(Objects::nonNull)
-                .map(String::valueOf)
-                .toList();
     }
 }

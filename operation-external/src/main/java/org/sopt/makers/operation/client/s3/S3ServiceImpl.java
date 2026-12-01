@@ -46,6 +46,22 @@ public class S3ServiceImpl implements S3Service {
     }
 
     @Override
+    public String createPreSignedUrlForPutObject(String bucketName, String fileName, String contentType) {
+        val putObjectRequest = PutObjectRequest.builder()
+                .bucket(bucketName)
+                .key(fileName)
+                .contentType(contentType)
+                .build();
+
+        val preSignedUrlRequest = PutObjectPresignRequest.builder()
+                .signatureDuration(Duration.ofMinutes(SIGNATURE_DURATION))
+                .putObjectRequest(putObjectRequest)
+                .build();
+
+        return s3Presigner.presignPutObject(preSignedUrlRequest).url().toString();
+    }
+
+    @Override
     public String getUrl(String bucketName, String fileName) {
         try {
             return s3Client.utilities().getUrl(b -> b.bucket(bucketName).key(fileName)).toExternalForm();

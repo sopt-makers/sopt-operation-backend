@@ -20,8 +20,8 @@ public record InstantAlarmRequest(
     List<String> targets,
     AlarmCategory category,
     String link,
-    AlarmLinkType linkType
-
+    AlarmLinkType linkType,
+    Long noticeId
 ) implements AlarmRequest {
 
     public static InstantAlarmRequest of(Alarm alarm) {
@@ -33,6 +33,7 @@ public record InstantAlarmRequest(
                 .content(content.getContent())
                 .category(content.getCategory())
                 .linkType(content.getLinkType()).link(content.getLinkPath())
+                .noticeId(alarm.getNoticeId())
                 .build();
     }
 

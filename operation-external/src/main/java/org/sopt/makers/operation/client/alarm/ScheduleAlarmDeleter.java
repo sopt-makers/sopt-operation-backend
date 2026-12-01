@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.val;
 import software.amazon.awssdk.services.scheduler.SchedulerClient;
 import software.amazon.awssdk.services.scheduler.model.DeleteScheduleRequest;
+import software.amazon.awssdk.services.scheduler.model.ResourceNotFoundException;
 
 @Component
 @RequiredArgsConstructor
@@ -27,6 +28,9 @@ public class ScheduleAlarmDeleter {
             schedulerClient.deleteSchedule(DeleteScheduleRequest.builder()
                     .name(eventName)
                     .build());
+        } catch (ResourceNotFoundException e) {
+            // 지우려던 스케줄이 이미 없다(실행 뒤 자동 삭제, 수동 정리 등). 결과는 같으므로 성공으로 본다.
+            // 실패로 보면 그 알림·공지는 발송 시각까지 삭제할 수 없게 된다.
         } catch (RuntimeException e) {
             throw new AlarmException(AlarmFailureCode.FAIL_DELETE_SCHEDULE_ALARM);
         }
