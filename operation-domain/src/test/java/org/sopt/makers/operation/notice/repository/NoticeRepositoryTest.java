@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.sopt.makers.operation.alarm.domain.Alarm;
 import org.sopt.makers.operation.alarm.domain.AlarmCategory;
@@ -13,6 +14,7 @@ import org.sopt.makers.operation.alarm.domain.AlarmLinkType;
 import org.sopt.makers.operation.alarm.domain.AlarmStatus;
 import org.sopt.makers.operation.alarm.domain.AlarmTarget;
 import org.sopt.makers.operation.alarm.repository.AlarmRepository;
+import org.sopt.makers.operation.alarm.repository.NoticeReminderSummary;
 import org.sopt.makers.operation.common.config.JpaAuditingConfig;
 import org.sopt.makers.operation.common.config.JpaQueryFactoryConfig;
 import org.sopt.makers.operation.config.ValueConfig;
@@ -22,6 +24,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @DataJpaTest
 @Import({JpaQueryFactoryConfig.class, JpaAuditingConfig.class})
@@ -45,7 +48,7 @@ class NoticeRepositoryTest {
     @Test
     void 공지와_이미지를_저장하고_표시_순서대로_읽는다() {
         Notice saved = noticeRepository.save(Notice.create(
-                "제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/2.png", "https://b/notice-images/1.png")));
+                "제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/2.png", "https://b/notice-images/1.png"), null));
         flushAndClear();
 
         Notice found = noticeRepository.findByIdAndDeletedAtIsNull(saved.getId()).orElseThrow();
@@ -59,11 +62,11 @@ class NoticeRepositoryTest {
     @Test
     void 이미지를_바꾸면_빠진_행은_지워진다() {
         Notice saved = noticeRepository.save(Notice.create(
-                "제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/a.png", "https://b/notice-images/b.png")));
+                "제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/a.png", "https://b/notice-images/b.png"), null));
         flushAndClear();
 
         Notice found = noticeRepository.findById(saved.getId()).orElseThrow();
-        found.update("제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/b.png"));
+        found.update("제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/b.png"), null);
         flushAndClear();
 
         assertThat(imageRows(saved.getId())).containsExactly(tupleOf(1, "https://b/notice-images/b.png"));
@@ -72,12 +75,12 @@ class NoticeRepositoryTest {
     @Test
     void 이미지_순서를_바꾸고_늘리면_표시_순서가_1부터_다시_저장된다() {
         Notice saved = noticeRepository.save(Notice.create(
-                "제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/a.png", "https://b/notice-images/b.png")));
+                "제목", "본문", AlarmLinkType.NONE, null, List.of("https://b/notice-images/a.png", "https://b/notice-images/b.png"), null));
         flushAndClear();
 
         Notice found = noticeRepository.findById(saved.getId()).orElseThrow();
         found.update("제목", "본문", AlarmLinkType.NONE, null, List.of(
-                "https://b/notice-images/c.png", "https://b/notice-images/a.png", "https://b/notice-images/d.png"));
+                "https://b/notice-images/c.png", "https://b/notice-images/a.png", "https://b/notice-images/d.png"), null);
         flushAndClear();
 
         assertThat(imageRows(saved.getId())).containsExactly(
@@ -90,7 +93,7 @@ class NoticeRepositoryTest {
 
     @Test
     void 삭제한_공지는_조회되지_않는다() {
-        Notice notice = Notice.create("제목", "본문", AlarmLinkType.NONE, null, List.of());
+        Notice notice = Notice.create("제목", "본문", AlarmLinkType.NONE, null, List.of(), null);
         notice.delete(LocalDateTime.now());
         Notice saved = noticeRepository.save(notice);
         flushAndClear();
@@ -166,14 +169,66 @@ class NoticeRepositoryTest {
         Notice notice = saveNoticeWithAlarm("공지", Alarm.instant(AlarmTarget.all(36), PUSH));
         flushAndClear();
 
-        assertThat(alarmRepository.findByNoticeId(notice.getId()))
+        assertThat(alarmRepository.findByNoticeIdAndIsReminderFalse(notice.getId()))
                 .get()
                 .extracting(Alarm::getNoticeId)
                 .isEqualTo(notice.getId());
     }
 
+    @Test
+    void 리마인드가_쌓여도_공지_목록과_첫_발송_조회는_첫_발송만_본다() {
+        Alarm firstSend = Alarm.instant(AlarmTarget.all(36), PUSH);
+        Notice notice = saveNoticeWithAlarm("공지", firstSend);
+        alarmRepository.save(Alarm.noticeReminder(firstSend, PUSH));
+        alarmRepository.save(Alarm.noticeReminder(firstSend, PUSH));
+        flushAndClear();
+        LocalDateTime now = LocalDateTime.now();
+
+        assertThat(noticeRepository.findOrderByCreatedAt(null, null, now, PageRequest.of(0, 10)))
+                .extracting(row -> row.alarm().getId()).containsExactly(firstSend.getId());
+        assertThat(noticeRepository.count(null, null, now)).isEqualTo(1);
+        assertThat(alarmRepository.findByNoticeIdAndIsReminderFalse(notice.getId()))
+                .get().extracting(Alarm::getId).isEqualTo(firstSend.getId());
+        assertThat(alarmRepository.findOrderByCreatedDate(null, null, PageRequest.of(0, 10))).isEmpty();
+    }
+
+    @Test
+    void 공지별_리마인드_횟수와_마지막_시각을_한_번에_센다() {
+        Alarm firstSend = Alarm.instant(AlarmTarget.all(36), PUSH);
+        Notice reminded = saveNoticeWithAlarm("리마인드함", firstSend);
+        Alarm early = Alarm.noticeReminder(firstSend, PUSH);
+        Alarm late = Alarm.noticeReminder(firstSend, PUSH);
+        LocalDateTime lastAt = LocalDateTime.now().plusMinutes(10).withNano(0);
+        ReflectionTestUtils.setField(late, "intendedAt", lastAt);
+        alarmRepository.save(early);
+        alarmRepository.save(late);
+        Notice notReminded = saveNoticeWithAlarm("안 함", Alarm.instant(AlarmTarget.all(36), PUSH));
+        flushAndClear();
+
+        Map<Long, NoticeReminderSummary> summaries =
+                alarmRepository.findReminderSummaries(List.of(reminded.getId(), notReminded.getId()));
+
+        assertThat(summaries).containsOnlyKeys(reminded.getId());
+        assertThat(summaries.get(reminded.getId()).count()).isEqualTo(2);
+        assertThat(summaries.get(reminded.getId()).lastRemindedAt()).isEqualTo(lastAt);
+        assertThat(alarmRepository.findReminderSummaries(List.of())).isEmpty();
+    }
+
+    @Test
+    void 작성자와_수정자를_저장한다() {
+        Notice saved = noticeRepository.save(Notice.create("제목", "본문", AlarmLinkType.NONE, null, List.of(), 1L));
+        flushAndClear();
+        Notice found = noticeRepository.findById(saved.getId()).orElseThrow();
+        found.update("제목", "새 본문", AlarmLinkType.NONE, null, List.of(), 2L);
+        flushAndClear();
+
+        Notice updated = noticeRepository.findById(saved.getId()).orElseThrow();
+        assertThat(updated.getCreatedBy()).isEqualTo(1L);
+        assertThat(updated.getUpdatedBy()).isEqualTo(2L);
+    }
+
     private Notice saveNoticeWithAlarm(String title, Alarm alarm) {
-        Notice notice = noticeRepository.save(Notice.create(title, "본문", AlarmLinkType.NONE, null, List.of()));
+        Notice notice = noticeRepository.save(Notice.create(title, "본문", AlarmLinkType.NONE, null, List.of(), null));
         alarm.linkNotice(notice.getId());
         alarmRepository.save(alarm);
         entityManager.flush();

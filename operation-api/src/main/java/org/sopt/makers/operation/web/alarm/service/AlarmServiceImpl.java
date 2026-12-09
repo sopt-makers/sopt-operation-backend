@@ -116,6 +116,16 @@ public class AlarmServiceImpl implements AlarmService {
     }
 
     /**
+     * push가 예약 발송 실패(전원 실패, 토큰 보유 대상 0명, 처리 중 예외)를 알려 올 때 부른다.
+     * 이미 FAILED여도 그대로 성공으로 본다(콜백 재시도). FAILED인 공지 발송은 앱 상세가 404이고 리마인드할 수 없다.
+     */
+    @Override
+    @Transactional
+    public void updateAlarmStatusToFailed(long alarmId) {
+        findAlarm(alarmId).updateStatusToFailed();
+    }
+
+    /**
      * 일반 알림으로 공식 공지 카테고리를 보내면 noticeId가 없는 공식 공지가 생겨 앱에서 열 수 없다.
      */
     private static void rejectOfficialNoticeCategory(Alarm alarm) {

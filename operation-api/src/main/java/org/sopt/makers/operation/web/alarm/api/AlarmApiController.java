@@ -81,5 +81,12 @@ public class AlarmApiController implements AlarmApi {
         return ApiResponseUtil.success(SUCCESS_UPDATE_ALARM_STATUS);
     }
 
+    @Override
+    @PatchMapping("/{alarmId}/failure")
+    public ResponseEntity<BaseResponse<?>> updateAlarmStatusToFailed(@PathVariable long alarmId) {
+        alarmService.updateAlarmStatusToFailed(alarmId);
+        return ApiResponseUtil.success(SUCCESS_UPDATE_ALARM_STATUS);
+    }
+
 
 }

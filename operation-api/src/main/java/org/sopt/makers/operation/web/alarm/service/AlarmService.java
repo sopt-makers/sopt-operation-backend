@@ -24,5 +24,7 @@ public interface AlarmService {
 
     void updateScheduleAlarm(long alarmId, AlarmScheduleStatusUpdateRequest request);
 
+    void updateAlarmStatusToFailed(long alarmId);
+
     void deleteAlarm(long alarmId);
 }

@@ -10,6 +10,7 @@ import lombok.AllArgsConstructor;
 
 import org.sopt.makers.operation.schedule.converter.StringListConverter;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static lombok.AccessLevel.PRIVATE;
@@ -79,6 +80,17 @@ public class AlarmTarget {
                 .targetType(AlarmTargetType.CSV)
                 .targetPart(AlarmTargetPart.UNDEFINED)
                 .targetIds(targetIds)
+                .build();
+    }
+
+    /** 다른 발송(리마인드)에 쓸 사본. 임베디드 값을 두 엔티티가 함께 쥐지 않게 목록까지 복사한다. */
+    public static AlarmTarget copyOf(AlarmTarget source) {
+        return AlarmTarget.builder()
+                .generation(source.generation)
+                .sendAction(source.sendAction)
+                .targetType(source.targetType)
+                .targetPart(source.targetPart)
+                .targetIds(source.targetIds == null ? null : new ArrayList<>(source.targetIds))
                 .build();
     }
 
