@@ -22,6 +22,7 @@ import org.sopt.makers.operation.alarm.domain.AlarmContent;
 import org.sopt.makers.operation.alarm.domain.AlarmLinkType;
 import org.sopt.makers.operation.alarm.domain.AlarmStatus;
 import org.sopt.makers.operation.alarm.domain.AlarmTarget;
+import org.sopt.makers.operation.alarm.domain.AlarmType;
 import org.sopt.makers.operation.alarm.domain.AlarmTargetType;
 import org.sopt.makers.operation.alarm.repository.AlarmRepository;
 import org.sopt.makers.operation.client.alarm.AlarmManager;
@@ -29,6 +30,7 @@ import org.sopt.makers.operation.code.failure.AlarmFailureCode;
 import org.sopt.makers.operation.exception.AlarmException;
 import org.sopt.makers.operation.web.alarm.dto.request.AlarmInstantSendRequest;
 import org.sopt.makers.operation.web.alarm.dto.request.AlarmScheduleSendRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class AlarmServiceImplTest {
@@ -85,6 +87,47 @@ class AlarmServiceImplTest {
         alarmService.updateAlarmStatusToFailed(1L);
 
         assertThat(alarm.getStatus()).isEqualTo(AlarmStatus.FAILED);
+    }
+
+    @Test
+    void 예약_시각_전의_알림에는_실패_콜백을_받지_않는다() {
+        Alarm alarm = Alarm.scheduled(AlarmTarget.all(36), PUSH, LocalDateTime.now().plusHours(1));
+        given(alarmRepository.findById(1L)).willReturn(Optional.of(alarm));
+
+        assertFailureCallbackRejected();
+        assertThat(alarm.getStatus()).isEqualTo(AlarmStatus.SCHEDULED);
+    }
+
+    @Test
+    void 성공_콜백을_받은_알림에는_실패_콜백을_받지_않는다() {
+        Alarm alarm = Alarm.scheduled(AlarmTarget.all(36), PUSH, LocalDateTime.now().minusMinutes(1));
+        alarm.updateStatusToComplete(LocalDateTime.now());
+        given(alarmRepository.findById(1L)).willReturn(Optional.of(alarm));
+
+        assertFailureCallbackRejected();
+        assertThat(alarm.getStatus()).isEqualTo(AlarmStatus.COMPLETED);
+    }
+
+    @Test
+    void 즉시_발송과_리마인드에는_실패_콜백을_받지_않는다() {
+        Alarm instant = Alarm.instant(AlarmTarget.all(36), PUSH);
+        ReflectionTestUtils.setField(instant, "status", AlarmStatus.SCHEDULED); // COMPLETED 검사와 따로 본다
+        given(alarmRepository.findById(1L)).willReturn(Optional.of(instant));
+        assertFailureCallbackRejected();
+
+        Alarm firstSend = Alarm.scheduled(AlarmTarget.all(36), PUSH, LocalDateTime.now().minusMinutes(1));
+        firstSend.linkNotice(10L);
+        Alarm reminder = Alarm.noticeReminder(firstSend, PUSH);
+        ReflectionTestUtils.setField(reminder, "type", AlarmType.RESERVED);
+        ReflectionTestUtils.setField(reminder, "status", AlarmStatus.SCHEDULED);
+        given(alarmRepository.findById(1L)).willReturn(Optional.of(reminder));
+        assertFailureCallbackRejected();
+    }
+
+    private void assertFailureCallbackRejected() {
+        assertThatThrownBy(() -> alarmService.updateAlarmStatusToFailed(1L))
+                .isInstanceOf(AlarmException.class)
+                .extracting("failureCode").isEqualTo(AlarmFailureCode.INVALID_ALARM_FAILURE_CALLBACK);
     }
 
     @Test

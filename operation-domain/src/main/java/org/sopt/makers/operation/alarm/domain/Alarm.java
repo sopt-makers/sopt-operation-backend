@@ -98,7 +98,22 @@ public class Alarm extends BaseEntity {
                 .build();
     }
 
-    /** push가 예약 발송 실패를 알려 왔을 때. 이미 FAILED여도 그대로 둔다. */
+    /**
+     * 예약 발송 실패 콜백을 받을 수 있는 알림인지. push는 예약 발송이 실행된 뒤 성공·실패 콜백 중 하나만 보낸다.
+     * - 예약 발송이고 리마인드가 아니다(즉시 발송·리마인드는 실패하면 요청 안에서 롤백된다)
+     * - 예약 시각이 지났다(아직 나가지 않은 발송이 실패할 수는 없다)
+     * - 성공 콜백(COMPLETED)을 받지 않았다
+     * 콜백 경로는 인증 없이 열려 있어, 이 조건으로 발송된 공지를 임의로 FAILED(앱 상세 404)로 바꾸는 것을 줄인다.
+     * 이미 FAILED면 true다(콜백 재시도).
+     */
+    public boolean canReceiveFailureCallback(LocalDateTime now) {
+        return AlarmType.RESERVED.equals(this.type)
+                && !this.isReminder
+                && !this.intendedAt.isAfter(now)
+                && !AlarmStatus.COMPLETED.equals(this.status);
+    }
+
+    /** push가 예약 발송 실패를 알려 왔을 때. 이미 FAILED여도 그대로 둔다. 호출 전에 {@link #canReceiveFailureCallback}을 본다. */
     public void updateStatusToFailed() {
         this.status = AlarmStatus.FAILED;
     }

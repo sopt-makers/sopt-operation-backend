@@ -1,11 +1,13 @@
 package org.sopt.makers.operation.web.notice.api;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.sopt.makers.operation.alarm.domain.AlarmStatus;
 import org.sopt.makers.operation.alarm.domain.AlarmTargetPart;
 import org.sopt.makers.operation.alarm.domain.AlarmTargetType;
+import java.security.Principal;
 import org.sopt.makers.operation.dto.BaseResponse;
 import org.sopt.makers.operation.web.notice.dto.request.NoticeCreateRequest;
 import org.sopt.makers.operation.web.notice.dto.request.NoticeImageUploadUrlRequest;
@@ -30,14 +32,15 @@ public interface NoticeApi {
             summary = "공지 작성·발송 API",
             description = """
                     sendType이 INSTANT면 즉시 발송, RESERVED면 postDate·postTime에 예약 발송한다. 응답 id는 공지 ID다.
-                    제목은 20자(이모지도 한 자)까지. 예약 시각은 08:00부터 20:59까지만 받는다(즉시 발송은 제한 없음).""",
+                    제목은 20자까지. 코드포인트로 센다(😀는 1자, 👨‍👩‍👧처럼 합쳐진 이모지는 여러 자. JS의 [...str].length와 같다).
+                    예약 시각은 08:00부터 20:59까지만 받는다(즉시 발송은 제한 없음).""",
             responses = {
                     @ApiResponse(responseCode = "201", description = "공지 즉시 발송 성공 / 공지 예약 발송 성공"),
                     @ApiResponse(responseCode = "400", description = "제목 길이·이미지·링크·발송 일시(예약 가능 시간 포함)가 올바르지 않거나 발송에 실패했습니다."),
                     @ApiResponse(responseCode = "500", description = "서버 내부 오류")
             }
     )
-    ResponseEntity<BaseResponse<?>> createNotice(NoticeCreateRequest request);
+    ResponseEntity<BaseResponse<?>> createNotice(@Parameter(hidden = true) Principal principal, NoticeCreateRequest request);
 
     @Operation(
             summary = "공지 리스트 조회 API",
@@ -76,6 +79,7 @@ public interface NoticeApi {
                     발송 전: 본문·이미지·링크·푸시 문구·발송 일시를 바꾸고 예약을 다시 잡는다. 일시를 바꾸면 08:00~20:59만 받는다.
                     발송 후: 본문·이미지·링크만 바꾼다. 발송 일시(postDate·postTime)를 보내면 값과 관계없이 400(NOTICE_ALREADY_SENT).
                     제목은 바꿀 때만 20자 제한을 본다.
+                    내용과 일시가 모두 기존과 같으면 아무것도 바꾸지 않는다(수정 시각·수정자 그대로, "수정됨"이 되지 않음).
                     발송 1분 전부터는 수정할 수 없다(400). 예약 시각이 지나면 발송 후로 본다.
                     imageUrls는 최종 목록이다. 빠진 이미지의 S3 파일은 지우지 않는다.""",
             responses = {
@@ -84,7 +88,8 @@ public interface NoticeApi {
                     @ApiResponse(responseCode = "404", description = "공지가 존재하지 않습니다.")
             }
     )
-    ResponseEntity<BaseResponse<?>> updateNotice(long noticeId, NoticeUpdateRequest request);
+    ResponseEntity<BaseResponse<?>> updateNotice(
+            @Parameter(hidden = true) Principal principal, long noticeId, NoticeUpdateRequest request);
 
     @Operation(
             summary = "공지 삭제 API",

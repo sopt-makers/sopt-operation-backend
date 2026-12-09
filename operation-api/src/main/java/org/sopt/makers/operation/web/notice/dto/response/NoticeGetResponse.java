@@ -45,7 +45,8 @@ public record NoticeGetResponse(
         LocalDateTime lastRemindedAt,
         @Schema(description = "작성한 관리자. 2차 이전 공지나 지워진 계정이면 null")
         NoticeAdminResponse createdBy,
-        @Schema(description = "마지막으로 내용을 수정한 관리자. 작성 때는 작성자와 같다. 2차 이전 공지나 지워진 계정이면 null")
+        @Schema(description = "마지막으로 내용을 수정한 관리자. 작성 때는 작성자와 같다. 2차 이전 공지나 지워진 계정이면 null. "
+                + "수정 이력이 있는지는 updatedAt != createdAt으로 판단한다(작성 때 둘은 같은 값이다)")
         NoticeAdminResponse updatedBy,
         LocalDateTime createdAt,
         LocalDateTime updatedAt

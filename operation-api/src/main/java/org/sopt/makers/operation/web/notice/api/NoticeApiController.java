@@ -11,10 +11,12 @@ import static org.sopt.makers.operation.code.success.web.NoticeSuccessCode.SUCCE
 import static org.sopt.makers.operation.code.success.web.NoticeSuccessCode.SUCCESS_UPDATE_NOTICE;
 
 import jakarta.validation.Valid;
+import java.security.Principal;
 import lombok.RequiredArgsConstructor;
 import org.sopt.makers.operation.alarm.domain.AlarmStatus;
 import org.sopt.makers.operation.alarm.domain.AlarmTargetPart;
 import org.sopt.makers.operation.alarm.domain.AlarmTargetType;
+import org.sopt.makers.operation.authentication.AdminAuthentication;
 import org.sopt.makers.operation.dto.BaseResponse;
 import org.sopt.makers.operation.util.ApiResponseUtil;
 import org.sopt.makers.operation.web.notice.dto.request.NoticeCreateRequest;
@@ -24,7 +26,6 @@ import org.sopt.makers.operation.web.notice.dto.response.NoticeCreateResponse;
 import org.sopt.makers.operation.web.notice.service.NoticeService;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -53,8 +54,10 @@ public class NoticeApiController implements NoticeApi {
 
     @Override
     @PostMapping
-    public ResponseEntity<BaseResponse<?>> createNotice(@Valid @RequestBody NoticeCreateRequest request) {
-        NoticeCreateResponse response = noticeService.createNotice(request, currentAdminId());
+    public ResponseEntity<BaseResponse<?>> createNotice(
+            Principal principal, @Valid @RequestBody NoticeCreateRequest request
+    ) {
+        NoticeCreateResponse response = noticeService.createNotice(request, adminIdOf(principal));
         return ApiResponseUtil.success(request.isReserved() ? SUCCESS_SCHEDULE_NOTICE : SUCCESS_SEND_NOTICE, response);
     }
 
@@ -86,10 +89,11 @@ public class NoticeApiController implements NoticeApi {
     @Override
     @PutMapping("/{noticeId}")
     public ResponseEntity<BaseResponse<?>> updateNotice(
+            Principal principal,
             @PathVariable long noticeId,
             @Valid @RequestBody NoticeUpdateRequest request
     ) {
-        noticeService.updateNotice(noticeId, request, currentAdminId());
+        noticeService.updateNotice(noticeId, request, adminIdOf(principal));
         return ApiResponseUtil.success(SUCCESS_UPDATE_NOTICE);
     }
 
@@ -108,11 +112,14 @@ public class NoticeApiController implements NoticeApi {
     }
 
     /**
-     * 요청한 관리자 id. AdminApiController(비밀번호 변경)와 같은 방식으로 꺼낸다.
-     * 어드민 경로에 권한 검사가 아직 없어, 관리자가 아닌 토큰이면 사용자 id가 들어갈 수 있다.
+     * 요청한 관리자 id(admin.admin_id). 관리자 토큰(AdminAuthentication)일 때만 쓴다.
+     * 어드민 경로에 권한 검사가 아직 없어 앱 토큰(MakersAuthentication)으로도 부를 수 있는데,
+     * 그 사용자 id를 넣으면 id가 겹치는 다른 관리자 이름이 작성자로 보이므로 null로 둔다.
      */
-    private static Long currentAdminId() {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        return Long.parseLong(authentication.getPrincipal().toString());
+    static Long adminIdOf(Principal principal) {
+        if (principal instanceof AdminAuthentication admin && admin.getPrincipal() instanceof Long adminId) {
+            return adminId;
+        }
+        return null;
     }
 }

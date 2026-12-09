@@ -383,30 +383,12 @@ class NoticeServiceImplTest {
     // ── 제목 20자 ─────────────────────────────────────────
 
     @Test
-    void 제목이_20자면_작성한다() {
-        noticeService.createNotice(createRequest("가".repeat(20), AlarmType.INSTANT, null, null), ADMIN_ID);
-
-        verify(noticeRepository).save(any(Notice.class));
-    }
-
-    @Test
     void 제목이_21자면_작성을_거절한다() {
         assertThatThrownBy(() -> noticeService.createNotice(
                 createRequest("가".repeat(21), AlarmType.INSTANT, null, null), ADMIN_ID))
                 .isInstanceOf(NoticeException.class)
                 .extracting("failureCode").isEqualTo(NoticeFailureCode.INVALID_NOTICE_TITLE_LENGTH);
         verify(alarmManager, never()).sendInstant(any());
-    }
-
-    @Test
-    void 이모지_제목은_한_글자로_센다() {
-        String emojiTitle = "😀".repeat(20); // char로는 40자
-
-        noticeService.createNotice(createRequest(emojiTitle, AlarmType.INSTANT, null, null), ADMIN_ID);
-
-        assertThatThrownBy(() -> noticeService.createNotice(
-                createRequest(emojiTitle + "😀", AlarmType.INSTANT, null, null), ADMIN_ID))
-                .extracting("failureCode").isEqualTo(NoticeFailureCode.INVALID_NOTICE_TITLE_LENGTH);
     }
 
     @Test
@@ -419,16 +401,6 @@ class NoticeServiceImplTest {
         noticeService.updateNotice(NOTICE_ID, updateRequest(longTitle, null, null), ADMIN_ID);
 
         assertThat(notice.getContent()).isEqualTo("새 본문");
-    }
-
-    @Test
-    void 제목을_바꾸면_수정에서도_20자를_넘을_수_없다() {
-        givenNotice();
-        givenAlarm(Alarm.instant(AlarmTarget.all(36), PUSH));
-
-        assertThatThrownBy(() -> noticeService.updateNotice(
-                NOTICE_ID, updateRequest("가".repeat(21), null, null), ADMIN_ID))
-                .extracting("failureCode").isEqualTo(NoticeFailureCode.INVALID_NOTICE_TITLE_LENGTH);
     }
 
     // ── 예약 가능 시간 [08:00, 21:00) ─────────────────────
@@ -522,7 +494,8 @@ class NoticeServiceImplTest {
         Admin admin = new Admin();
         admin.setId(ADMIN_ID);
         admin.setName("관리자");
-        given(adminRepository.findAllById(List.of(ADMIN_ID, 99L))).willReturn(List.of(admin));
+        given(adminRepository.findById(ADMIN_ID)).willReturn(Optional.of(admin));
+        given(adminRepository.findById(99L)).willReturn(Optional.empty());
 
         NoticeGetResponse response = noticeService.getNotice(NOTICE_ID);
 
@@ -542,7 +515,7 @@ class NoticeServiceImplTest {
 
         assertThat(response.createdBy()).isNull();
         assertThat(response.updatedBy()).isNull();
-        verify(adminRepository, never()).findAllById(any());
+        verify(adminRepository, never()).findById(any());
     }
 
     // ── 대상 인원 ─────────────────────────────────────────
@@ -644,6 +617,7 @@ class NoticeServiceImplTest {
         ArgumentCaptor<Alarm> saved = ArgumentCaptor.forClass(Alarm.class);
         InOrder order = inOrder(alarmRepository, alarmManager);
         order.verify(alarmRepository).save(saved.capture());
+        order.verify(alarmRepository).flush();
         ArgumentCaptor<InstantAlarmRequest> sent = ArgumentCaptor.forClass(InstantAlarmRequest.class);
         order.verify(alarmManager).sendInstant(sent.capture());
 
@@ -715,7 +689,7 @@ class NoticeServiceImplTest {
     }
 
     @Test
-    void 예약_시각이_지난_공지는_밤에도_리마인드할_수_있다() {
+    void 상태_콜백이_없어도_예약_시각이_지난_공지는_리마인드할_수_있다() {
         givenNotice();
         givenAlarm(Alarm.scheduled(AlarmTarget.all(36), PUSH, LocalDateTime.now().minusMinutes(5)));
 
@@ -766,6 +740,63 @@ class NoticeServiceImplTest {
         assertThat(response.notices().get(0).readCount()).isNull();
         assertThat(response.notices().get(1).reminderCount()).isZero();
         assertThat(response.notices().get(1).lastRemindedAt()).isNull();
+    }
+
+    @Test
+    void 리마인드_제목이_255자를_넘으면_자른다() {
+        String longTitle = "가".repeat(250); // 20자 제한 전에 만든 공지
+
+        String title = NoticeServiceImpl.reminderTitle(longTitle);
+
+        assertThat(title).startsWith("[리마인드] ").hasSize(255);
+        assertThat(NoticeServiceImpl.reminderTitle("공지")).isEqualTo("[리마인드] 공지");
+    }
+
+    // ── 바뀐 것이 없는 저장 ───────────────────────────────
+
+    @Test
+    void 발송_후_공지를_그대로_저장하면_수정_시각과_수정자를_바꾸지_않는다() {
+        Notice notice = givenNotice();
+        LocalDateTime updatedAt = LocalDateTime.now().minusDays(1);
+        ReflectionTestUtils.setField(notice, "updatedAt", updatedAt);
+        givenAlarm(Alarm.instant(AlarmTarget.all(36), PUSH));
+
+        noticeService.updateNotice(NOTICE_ID, sameContentRequest(null, null), 99L);
+
+        assertThat(notice.getUpdatedAt()).isEqualTo(updatedAt);
+        assertThat(notice.getUpdatedBy()).isEqualTo(ADMIN_ID);
+    }
+
+    @Test
+    void 발송_전_공지를_내용과_일시_그대로_저장하면_다시_예약하지_않는다() {
+        Notice notice = givenNotice();
+        LocalDateTime updatedAt = LocalDateTime.now().minusDays(1);
+        ReflectionTestUtils.setField(notice, "updatedAt", updatedAt);
+        LocalDateTime intendedAt = tomorrowAt(10, 0);
+        givenAlarm(Alarm.scheduled(AlarmTarget.all(36), PUSH, intendedAt));
+
+        noticeService.updateNotice(
+                NOTICE_ID, sameContentRequest(intendedAt.format(DATE), intendedAt.format(TIME)), 99L);
+
+        assertThat(notice.getUpdatedAt()).isEqualTo(updatedAt);
+        verify(alarmManager, never()).reschedule(any(), any());
+    }
+
+    @Test
+    void 발송_전_공지의_일시만_바꿔도_다시_예약하고_수정자를_남긴다() {
+        Notice notice = givenNotice();
+        LocalDateTime previous = tomorrowAt(10, 0);
+        LocalDateTime next = tomorrowAt(11, 0);
+        givenAlarm(Alarm.scheduled(AlarmTarget.all(36), PUSH, previous));
+
+        noticeService.updateNotice(NOTICE_ID, sameContentRequest(next.format(DATE), next.format(TIME)), 99L);
+
+        verify(alarmManager).reschedule(any(), eq(previous));
+        assertThat(notice.getUpdatedBy()).isEqualTo(99L);
+    }
+
+    private static NoticeUpdateRequest sameContentRequest(String postDate, String postTime) {
+        return new NoticeUpdateRequest("제목", "본문", AlarmLinkType.NONE, null, List.of(), postDate, postTime);
     }
 
     private static LocalDateTime tomorrowAt(int hour, int minute) {

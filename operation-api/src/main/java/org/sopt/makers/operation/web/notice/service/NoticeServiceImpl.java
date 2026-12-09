@@ -19,12 +19,8 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.sopt.makers.operation.admin.domain.Admin;
 import org.sopt.makers.operation.admin.repository.AdminRepository;
@@ -80,6 +76,8 @@ public class NoticeServiceImpl implements NoticeService {
     private static final String ELLIPSIS = "...";
     /** 리마인드 푸시 제목 앞에 붙인다. */
     static final String REMINDER_TITLE_PREFIX = "[리마인드] ";
+    /** alarms.title 컬럼 길이(VARCHAR 255). */
+    static final int PUSH_TITLE_MAX_LENGTH = 255;
     /** 예약 발송을 받는 시각 [08:00, 21:00). 입력값(KST 벽시계 시각)의 시각만 보므로 서버 시간대와 무관하다. */
     private static final LocalTime SCHEDULE_WINDOW_START = LocalTime.of(8, 0);
     private static final LocalTime SCHEDULE_WINDOW_END = LocalTime.of(21, 0);
@@ -143,13 +141,13 @@ public class NoticeServiceImpl implements NoticeService {
     @Transactional(readOnly = true)
     public NoticeGetResponse getNotice(long noticeId) {
         Notice notice = findNotice(noticeId);
-        Map<Long, Admin> admins = findAdmins(Stream.of(notice.getCreatedBy(), notice.getUpdatedBy()));
         return NoticeGetResponse.of(
                 notice,
                 findAlarm(noticeId),
-                findReminderSummaries(List.of(noticeId)).getOrDefault(noticeId, NoticeReminderSummary.NONE),
-                adminOf(admins, notice.getCreatedBy()),
-                adminOf(admins, notice.getUpdatedBy()),
+                alarmRepository.findReminderSummaries(List.of(noticeId))
+                        .getOrDefault(noticeId, NoticeReminderSummary.NONE),
+                findAdmin(notice.getCreatedBy()),
+                findAdmin(notice.getUpdatedBy()),
                 LocalDateTime.now());
     }
 
@@ -160,7 +158,7 @@ public class NoticeServiceImpl implements NoticeService {
         List<NoticeWithAlarm> rows = noticeRepository.findOrderByCreatedAt(generation, status, now, pageable);
         return NoticeListGetResponse.of(
                 rows,
-                findReminderSummaries(rows.stream().map(row -> row.notice().getId()).toList()),
+                alarmRepository.findReminderSummaries(rows.stream().map(row -> row.notice().getId()).toList()),
                 noticeRepository.count(generation, status, now),
                 now);
     }
@@ -194,20 +192,29 @@ public class NoticeServiceImpl implements NoticeService {
         rejectIfSendingSoon(alarm, now);
         Optional<LocalDateTime> requestedAt = parseSchedule(request.postDate(), request.postTime());
 
+        boolean contentChanged = !notice.hasSameContent(
+                request.title(), request.content(), request.linkType(), request.link(), request.imageUrls());
+
         if (!alarm.isWaitingToSend(now)) {
             // 발송 완료 공지의 수정 폼은 일시를 보내지 않는다. 일시가 왔다면 발송 전 폼을 띄운 사이 예약 시각이 지난 것이다.
             if (requestedAt.isPresent()) {
                 throw new NoticeException(NOTICE_ALREADY_SENT);
             }
             // 발송 후에는 공지 본문만 바꾼다. 이미 나간 푸시 문구(alarms)는 그대로 둔다.
-            updateNoticeContent(notice, request, adminId);
+            // 바뀐 것이 없으면 쓰지 않는다. 쓰면 수정 시각이 발송 뒤가 되어 "수정됨"으로 보인다.
+            if (contentChanged) {
+                updateNoticeContent(notice, request, adminId);
+            }
             return;
         }
 
-        // 수정 폼이 기존 일시를 그대로 보내도 변경으로 보지 않는다(기존 예약이 08:00~21:00 밖이어도 그대로 둔다).
+        // 수정 폼이 기존 일시를 그대로 보내도 변경으로 보지 않는다(기존 예약이 예약 가능 시간 밖이어도 그대로 둔다).
         boolean scheduleChanged = requestedAt
                 .filter(at -> !at.equals(alarm.getIntendedAt().truncatedTo(ChronoUnit.MINUTES)))
                 .isPresent();
+        if (!contentChanged && !scheduleChanged) {
+            return;
+        }
 
         LocalDateTime previousIntendedAt = alarm.getIntendedAt();
         LocalDateTime intendedAt = scheduleChanged
@@ -240,7 +247,8 @@ public class NoticeServiceImpl implements NoticeService {
     /**
      * 발송된 공지를 첫 발송과 같은 대상에게 다시 보낸다. 제목 앞에 "[리마인드] "를 붙이고 문구·링크는 현재 공지 내용으로 채운다.
      * 발송 기록은 alarms에 리마인드 행으로 쌓고, 공지 행은 건드리지 않는다(updatedAt이 바뀌면 "수정됨"으로 보인다).
-     * 발송 시각 제한(08:00~21:00)은 받지 않는다. 같은 공지의 동시 리마인드는 막지 않는다(레거시에는 쓰기 잠금이 없다).
+     * 예약 가능 시간(08:00~20:59) 제한은 받지 않는다.
+     * 같은 공지의 동시 리마인드는 막지 않는다. 잠금을 걸어도 두 번째 요청은 기다렸다가 다시 보내므로, 중복 클릭은 어드민 화면이 막는다.
      */
     @Override
     @Transactional
@@ -251,7 +259,7 @@ public class NoticeServiceImpl implements NoticeService {
             throw new NoticeException(NOTICE_NOT_SENT);
         }
         Alarm reminder = Alarm.noticeReminder(
-                firstSend, toPushContent(notice, REMINDER_TITLE_PREFIX + notice.getTitle()));
+                firstSend, toPushContent(notice, reminderTitle(notice.getTitle())));
         // 공지 즉시 발송과 같이 저장을 먼저 한다. push가 실패하면 리마인드 행도 롤백된다.
         alarmRepository.save(reminder);
         alarmRepository.flush();
@@ -275,22 +283,9 @@ public class NoticeServiceImpl implements NoticeService {
                 adminId);
     }
 
-    private Map<Long, NoticeReminderSummary> findReminderSummaries(List<Long> noticeIds) {
-        return alarmRepository.findReminderSummaries(noticeIds);
-    }
-
-    private static Admin adminOf(Map<Long, Admin> admins, Long adminId) {
-        return Objects.isNull(adminId) ? null : admins.get(adminId);
-    }
-
-    /** 작성자·수정자 이름을 한 번에 읽는다. 없거나 지워진 계정은 결과에 없다. */
-    private Map<Long, Admin> findAdmins(Stream<Long> adminIds) {
-        List<Long> ids = adminIds.filter(Objects::nonNull).distinct().toList();
-        if (ids.isEmpty()) {
-            return Map.of();
-        }
-        return adminRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(Admin::getId, Function.identity()));
+    /** 작성자·수정자. 2차 이전 공지(null)나 지워진 계정이면 null. */
+    private Admin findAdmin(Long adminId) {
+        return Objects.isNull(adminId) ? null : adminRepository.findById(adminId).orElse(null);
     }
 
     private Notice findNotice(long noticeId) {
@@ -333,6 +328,18 @@ public class NoticeServiceImpl implements NoticeService {
         }
         int end = content.offsetByCodePoints(0, PUSH_CONTENT_MAX_LENGTH - ELLIPSIS.length());
         return content.substring(0, end) + ELLIPSIS;
+    }
+
+    /**
+     * "[리마인드] " + 제목. alarms.title(VARCHAR 255)을 넘지 않게 코드포인트 단위로 자른다.
+     * 20자 제한 전에 만든 긴 제목의 공지만 해당한다.
+     */
+    static String reminderTitle(String title) {
+        String reminderTitle = REMINDER_TITLE_PREFIX + title;
+        if (reminderTitle.codePointCount(0, reminderTitle.length()) <= PUSH_TITLE_MAX_LENGTH) {
+            return reminderTitle;
+        }
+        return reminderTitle.substring(0, reminderTitle.offsetByCodePoints(0, PUSH_TITLE_MAX_LENGTH));
     }
 
     /** 일시 필드가 둘 다 없으면 empty, 하나만 있으면 거절한다. */

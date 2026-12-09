@@ -112,4 +112,18 @@ class NoticeTest {
         assertThat(notice.getCreatedBy()).isEqualTo(1L);
         assertThat(notice.getUpdatedBy()).isEqualTo(2L);
     }
+
+    @Test
+    void 저장할_때와_같은_기준으로_내용이_같은지_본다() {
+        Notice notice = Notice.create("제목", "본문", AlarmLinkType.NONE, null, List.of(IMAGE_A), 1L);
+
+        assertThat(notice.hasSameContent("제목", "본문", AlarmLinkType.NONE, "https://ignored", List.of(IMAGE_A))).isTrue();
+        assertThat(notice.hasSameContent("제목", "본문", AlarmLinkType.NONE, null, List.of(IMAGE_B, IMAGE_A))).isFalse();
+        assertThat(notice.hasSameContent("제목", "본문 ", AlarmLinkType.NONE, null, List.of(IMAGE_A))).isFalse();
+        assertThat(notice.hasSameContent("제목", "본문", AlarmLinkType.WEB, "https://sopt.org", List.of(IMAGE_A))).isFalse();
+
+        Notice noImages = Notice.create("제목", "본문", AlarmLinkType.NONE, null, null, 1L);
+        assertThat(noImages.hasSameContent("제목", "본문", AlarmLinkType.NONE, null, null)).isTrue();
+        assertThat(noImages.hasSameContent("제목", "본문", AlarmLinkType.NONE, null, List.of())).isTrue();
+    }
 }

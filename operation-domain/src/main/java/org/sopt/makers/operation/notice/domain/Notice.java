@@ -120,6 +120,22 @@ public class Notice {
         this.updatedAt = LocalDateTime.now();
     }
 
+    /**
+     * 요청 내용이 지금 공지와 같은지. 같으면 수정하지 않는다(저장만 눌러도 수정 시각·수정자가 바뀌어 "수정됨"이 되지 않게).
+     * 링크 없음(NONE)의 주소와 이미지 null은 저장할 때와 같은 기준으로 맞춰 비교한다.
+     */
+    public boolean hasSameContent(
+            String title, String content, AlarmLinkType linkType, String linkPath, List<String> imageUrls
+    ) {
+        String normalizedLinkPath = linkType == AlarmLinkType.NONE ? null : linkPath;
+        List<String> normalizedImageUrls = Objects.isNull(imageUrls) ? List.of() : imageUrls;
+        return Objects.equals(this.title, title)
+                && Objects.equals(this.content, content)
+                && this.linkType == linkType
+                && Objects.equals(this.linkPath, normalizedLinkPath)
+                && getImageUrls().equals(normalizedImageUrls);
+    }
+
     public void delete(LocalDateTime deletedAt) {
         this.deletedAt = deletedAt;
     }
