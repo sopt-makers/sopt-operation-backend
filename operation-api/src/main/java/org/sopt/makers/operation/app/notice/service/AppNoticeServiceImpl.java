@@ -23,6 +23,7 @@ public class AppNoticeServiceImpl implements AppNoticeService {
      * 받은 사람만 볼 수 있다. 없음·삭제됨·발송 전·대상 아님은 모두 같은 404로 응답해
      * 공지가 있는지조차 드러내지 않는다.
      * 앱 알림함(app_prod)은 operation이 볼 수 없어서, 발송 대상(alarms.targets)으로 수신자를 확인한다.
+     * 리마인드는 첫 발송과 대상이 같으므로 첫 발송만 본다.
      */
     @Override
     @Transactional(readOnly = true)
@@ -30,7 +31,7 @@ public class AppNoticeServiceImpl implements AppNoticeService {
         Notice notice = noticeRepository.findByIdAndDeletedAtIsNull(noticeId)
                 .orElseThrow(() -> new NoticeException(NOT_FOUND_NOTICE));
         LocalDateTime now = LocalDateTime.now();
-        alarmRepository.findByNoticeId(noticeId)
+        alarmRepository.findByNoticeIdAndIsReminderFalse(noticeId)
                 .filter(alarm -> alarm.isSent(now))
                 .filter(alarm -> alarm.getTarget().includes(String.valueOf(userId)))
                 .orElseThrow(() -> new NoticeException(NOT_FOUND_NOTICE));

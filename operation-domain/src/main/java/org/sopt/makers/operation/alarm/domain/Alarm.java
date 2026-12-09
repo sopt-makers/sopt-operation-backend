@@ -55,6 +55,13 @@ public class Alarm extends BaseEntity {
     @Column(name = "notice_id")
     private Long noticeId;
 
+    /**
+     * 공식 공지의 리마인드 발송이면 true. 첫 발송은 공지당 하나(uk_alarms_notice_id는 is_reminder = false 행만 본다)이고,
+     * 리마인드는 같은 공지에 여러 행으로 쌓인다. 공지의 발송 상태·수정·삭제는 첫 발송만 기준으로 한다.
+     */
+    @Column(name = "is_reminder", nullable = false)
+    private boolean isReminder;
+
     public static Alarm instant(AlarmTarget target, AlarmContent content) {
         return Alarm.builder()
                 .status(AlarmStatus.COMPLETED)
@@ -73,6 +80,42 @@ public class Alarm extends BaseEntity {
                 .content(content)
                 .intendedAt(intendedAt)
                 .build();
+    }
+
+    /**
+     * 발송된 공지의 리마인드. 첫 발송과 같은 대상에게 즉시 발송한다.
+     * 대상은 첫 발송 때 풀어 둔 targets를 그대로 쓴다(다시 계산하지 않는다).
+     */
+    public static Alarm noticeReminder(Alarm firstSend, AlarmContent content) {
+        return Alarm.builder()
+                .status(AlarmStatus.COMPLETED)
+                .type(AlarmType.INSTANT)
+                .target(AlarmTarget.copyOf(firstSend.getTarget()))
+                .content(content)
+                .intendedAt(LocalDateTime.now())
+                .noticeId(firstSend.getNoticeId())
+                .isReminder(true)
+                .build();
+    }
+
+    /**
+     * 예약 발송 실패 콜백을 받을 수 있는 알림인지. push는 예약 발송이 실행된 뒤 성공·실패 콜백 중 하나만 보낸다.
+     * - 예약 발송이고 리마인드가 아니다(즉시 발송·리마인드는 실패하면 요청 안에서 롤백된다)
+     * - 예약 시각이 지났다(아직 나가지 않은 발송이 실패할 수는 없다)
+     * - 성공 콜백(COMPLETED)을 받지 않았다
+     * 콜백 경로는 인증 없이 열려 있어, 이 조건으로 발송된 공지를 임의로 FAILED(앱 상세 404)로 바꾸는 것을 줄인다.
+     * 이미 FAILED면 true다(콜백 재시도).
+     */
+    public boolean canReceiveFailureCallback(LocalDateTime now) {
+        return AlarmType.RESERVED.equals(this.type)
+                && !this.isReminder
+                && !this.intendedAt.isAfter(now)
+                && !AlarmStatus.COMPLETED.equals(this.status);
+    }
+
+    /** push가 예약 발송 실패를 알려 왔을 때. 이미 FAILED여도 그대로 둔다. 호출 전에 {@link #canReceiveFailureCallback}을 본다. */
+    public void updateStatusToFailed() {
+        this.status = AlarmStatus.FAILED;
     }
 
     public void updateStatusToComplete(LocalDateTime successAt) {

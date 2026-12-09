@@ -5,7 +5,10 @@ import static org.sopt.makers.operation.alarm.domain.QAlarm.alarm;
 
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.sopt.makers.operation.alarm.domain.Alarm;
 import org.sopt.makers.operation.alarm.domain.AlarmStatus;
@@ -43,6 +46,24 @@ public class AlarmRepositoryImpl implements AlarmCustomRepository {
                         statusEq(status)
                 )
                 .fetchFirst());
+    }
+
+    @Override
+    public Map<Long, NoticeReminderSummary> findReminderSummaries(Collection<Long> noticeIds) {
+        if (noticeIds.isEmpty()) {
+            return Map.of();
+        }
+        return queryFactory
+                .select(alarm.noticeId, alarm.count(), alarm.intendedAt.max())
+                .from(alarm)
+                .where(alarm.noticeId.in(noticeIds), alarm.isReminder.isTrue())
+                .groupBy(alarm.noticeId)
+                .fetch()
+                .stream()
+                .collect(Collectors.toMap(
+                        tuple -> tuple.get(alarm.noticeId),
+                        tuple -> new NoticeReminderSummary(
+                                tuple.get(alarm.count()), tuple.get(alarm.intendedAt.max()))));
     }
 
     private BooleanExpression generationEq(Integer generation) {

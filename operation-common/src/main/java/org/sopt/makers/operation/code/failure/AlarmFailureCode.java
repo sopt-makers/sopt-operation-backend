@@ -22,6 +22,7 @@ public enum AlarmFailureCode implements FailureCode {
     FAIL_DELETE_SCHEDULE_ALARM(BAD_REQUEST, "예약 알림 삭제에 실패하였습니다."),
     NOT_DELETABLE_NOTICE_ALARM(BAD_REQUEST, "공식 공지의 발송은 공지 삭제로 지워야 합니다."),
     INVALID_OFFICIAL_NOTICE_CATEGORY(BAD_REQUEST, "공식 공지는 공지 API로 보내야 합니다."),
+    INVALID_ALARM_FAILURE_CALLBACK(BAD_REQUEST, "예약 시각이 지났고 발송 완료되지 않은 예약 알림만 실패로 바꿀 수 있습니다."),
 
     // 404
     NOT_FOUND_ALARM(NOT_FOUND, "알림이 존재하지 않습니다."),

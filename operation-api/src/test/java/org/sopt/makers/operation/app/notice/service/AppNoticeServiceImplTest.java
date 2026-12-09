@@ -104,13 +104,13 @@ class AppNoticeServiceImplTest {
     }
 
     private void givenNotice(List<String> imageUrls) {
-        Notice notice = Notice.create("제목", "본문", AlarmLinkType.NONE, null, imageUrls);
+        Notice notice = Notice.create("제목", "본문", AlarmLinkType.NONE, null, imageUrls, null);
         ReflectionTestUtils.setField(notice, "id", NOTICE_ID);
         given(noticeRepository.findByIdAndDeletedAtIsNull(NOTICE_ID)).willReturn(Optional.of(notice));
     }
 
     private void givenAlarm(Alarm alarm) {
         alarm.linkNotice(NOTICE_ID);
-        given(alarmRepository.findByNoticeId(NOTICE_ID)).willReturn(Optional.of(alarm));
+        given(alarmRepository.findByNoticeIdAndIsReminderFalse(NOTICE_ID)).willReturn(Optional.of(alarm));
     }
 }

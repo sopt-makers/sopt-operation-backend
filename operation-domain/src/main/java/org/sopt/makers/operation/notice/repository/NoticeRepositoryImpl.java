@@ -27,7 +27,7 @@ public class NoticeRepositoryImpl implements NoticeCustomRepository {
         return queryFactory
                 .select(notice, alarm)
                 .from(notice)
-                .join(alarm).on(alarm.noticeId.eq(notice.id))
+                .join(alarm).on(firstSendOf())
                 .where(
                         notice.deletedAt.isNull(),
                         generationEq(generation),
@@ -47,7 +47,7 @@ public class NoticeRepositoryImpl implements NoticeCustomRepository {
         Long count = queryFactory
                 .select(notice.count())
                 .from(notice)
-                .join(alarm).on(alarm.noticeId.eq(notice.id))
+                .join(alarm).on(firstSendOf())
                 .where(
                         notice.deletedAt.isNull(),
                         generationEq(generation),
@@ -55,6 +55,11 @@ public class NoticeRepositoryImpl implements NoticeCustomRepository {
                 )
                 .fetchOne();
         return nonNull(count) ? Math.toIntExact(count) : 0;
+    }
+
+    /** 공지의 첫 발송만 붙인다. 리마인드 행까지 붙이면 공지가 여러 줄로 나온다. */
+    private BooleanExpression firstSendOf() {
+        return alarm.noticeId.eq(notice.id).and(alarm.isReminder.isFalse());
     }
 
     private BooleanExpression generationEq(Integer generation) {

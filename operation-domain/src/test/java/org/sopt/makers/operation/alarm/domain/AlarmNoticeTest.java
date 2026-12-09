@@ -92,4 +92,37 @@ class AlarmNoticeTest {
 
         assertThat(csv.includes("1")).isFalse();
     }
+
+    @Test
+    void 리마인드는_첫_발송의_대상을_복사한_즉시_발송이다() {
+        AlarmTarget target = AlarmTarget.partialForActive(36, AlarmTargetPart.SERVER, new java.util.ArrayList<>(List.of("1", "2")));
+        Alarm firstSend = Alarm.scheduled(target, CONTENT, NOW.minusHours(1));
+        firstSend.linkNotice(10L);
+
+        Alarm reminder = Alarm.noticeReminder(firstSend, CONTENT);
+        target.getTargetIds().add("3"); // 첫 발송 목록을 바꿔도 리마인드 사본은 그대로다
+
+        assertThat(reminder.isReminder()).isTrue();
+        assertThat(firstSend.isReminder()).isFalse();
+        assertThat(reminder.getNoticeId()).isEqualTo(10L);
+        assertThat(reminder.getType()).isEqualTo(AlarmType.INSTANT);
+        assertThat(reminder.getTarget()).isNotSameAs(target);
+        assertThat(reminder.getTarget().getTargetIds()).containsExactly("1", "2");
+        assertThat(reminder.getTarget().getTargetType()).isEqualTo(AlarmTargetType.ACTIVE);
+        assertThat(reminder.getTarget().getTargetPart()).isEqualTo(AlarmTargetPart.SERVER);
+        assertThat(reminder.getTarget().getSendAction()).isEqualTo(AlarmSendAction.SEND);
+        assertThat(reminder.getTarget().getGeneration()).isEqualTo(36);
+    }
+
+    @Test
+    void 실패_콜백을_받으면_FAILED가_되고_다시_받아도_FAILED다() {
+        Alarm alarm = Alarm.scheduled(AlarmTarget.all(36), CONTENT, NOW.minusMinutes(1));
+
+        alarm.updateStatusToFailed();
+        alarm.updateStatusToFailed();
+
+        assertThat(alarm.getStatus()).isEqualTo(AlarmStatus.FAILED);
+        assertThat(alarm.isSent(NOW)).isFalse();
+        assertThat(alarm.statusAt(NOW)).isEqualTo(AlarmStatus.FAILED);
+    }
 }

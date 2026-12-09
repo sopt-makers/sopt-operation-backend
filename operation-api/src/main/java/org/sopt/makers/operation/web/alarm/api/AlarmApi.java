@@ -140,4 +140,18 @@ public interface AlarmApi {
             }
     )
     ResponseEntity<BaseResponse<?>> updateAlarmStatus(@PathVariable long alarmId, @RequestBody AlarmScheduleStatusUpdateRequest updateRequest);
+
+    @Operation(
+            summary = "예약 알림 발송 실패 반영 API (Web Hook)",
+            description = """
+                    push가 예약 발송 실패를 알려 온다. 본문 없음. 상태를 FAILED로 바꾸고, 이미 FAILED면 그대로 성공한다.
+                    예약 시각이 지났고 성공 콜백(COMPLETED)을 받지 않은 예약 발송만 받는다. 즉시 발송·리마인드는 400.""",
+            responses = {
+                    @ApiResponse(responseCode = "204", description = "알림 상태 업데이트 성공"),
+                    @ApiResponse(responseCode = "400", description = "예약 시각이 지났고 발송 완료되지 않은 예약 알림만 실패로 바꿀 수 있습니다."),
+                    @ApiResponse(responseCode = "404", description = "알림이 존재하지 않습니다."),
+                    @ApiResponse(responseCode = "500", description = "서버 내부 오류")
+            }
+    )
+    ResponseEntity<BaseResponse<?>> updateAlarmStatusToFailed(@PathVariable long alarmId);
 }

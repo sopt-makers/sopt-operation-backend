@@ -1,5 +1,6 @@
 package org.sopt.makers.operation.web.alarm.service;
 
+import static org.sopt.makers.operation.code.failure.AlarmFailureCode.INVALID_ALARM_FAILURE_CALLBACK;
 import static org.sopt.makers.operation.code.failure.AlarmFailureCode.INVALID_OFFICIAL_NOTICE_CATEGORY;
 import static org.sopt.makers.operation.code.failure.AlarmFailureCode.NOT_DELETABLE_NOTICE_ALARM;
 import static org.sopt.makers.operation.code.failure.AlarmFailureCode.NOT_FOUND_ALARM;
@@ -113,6 +114,21 @@ public class AlarmServiceImpl implements AlarmService {
         val alarm = findAlarm(alarmId);
         val sendAtDateTime = LocalDateTime.parse(request.sendAt(), DateTimeFormatter.ofPattern(DATETIME_FORMAT));
         alarm.updateStatusToComplete(sendAtDateTime);
+    }
+
+    /**
+     * push가 예약 발송 실패(전원 실패, 토큰 보유 대상 0명, 처리 중 예외)를 알려 올 때 부른다.
+     * 예약 시각이 지났고 성공 콜백을 받지 않은 예약 발송(리마인드 제외)만 받는다({@link Alarm#canReceiveFailureCallback}).
+     * 이미 FAILED여도 그대로 성공으로 본다(콜백 재시도). FAILED인 공지 발송은 앱 상세가 404이고 리마인드할 수 없다.
+     */
+    @Override
+    @Transactional
+    public void updateAlarmStatusToFailed(long alarmId) {
+        val alarm = findAlarm(alarmId);
+        if (!alarm.canReceiveFailureCallback(LocalDateTime.now())) {
+            throw new AlarmException(INVALID_ALARM_FAILURE_CALLBACK);
+        }
+        alarm.updateStatusToFailed();
     }
 
     /**
