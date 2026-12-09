@@ -265,6 +265,20 @@ class NoticeServiceImplTest {
     }
 
     @Test
+    void 발송_후_공지에_일시_필드가_하나만_오거나_형식이_틀려도_이미_발송됨으로_거절한다() {
+        givenNotice();
+        givenAlarm(Alarm.instant(AlarmTarget.all(36), PUSH));
+
+        for (NoticeUpdateRequest request : List.of(
+                updateRequest("새 제목", "2027-01-01", null),
+                updateRequest("새 제목", null, "10:00"),
+                updateRequest("새 제목", "2027/01/01", "25:00"))) {
+            assertThatThrownBy(() -> noticeService.updateNotice(NOTICE_ID, request, ADMIN_ID))
+                    .extracting("failureCode").isEqualTo(NoticeFailureCode.NOTICE_ALREADY_SENT);
+        }
+    }
+
+    @Test
     void 수정_폼을_연_사이_예약_시각이_지나면_일시를_포함한_수정은_거절한다() {
         givenNotice();
         givenAlarm(Alarm.scheduled(AlarmTarget.all(36), PUSH, LocalDateTime.now().minusMinutes(3)));

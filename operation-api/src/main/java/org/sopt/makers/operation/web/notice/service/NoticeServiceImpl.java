@@ -190,14 +190,14 @@ public class NoticeServiceImpl implements NoticeService {
         noticeImageStorage.validate(request.imageUrls());
         LocalDateTime now = LocalDateTime.now();
         rejectIfSendingSoon(alarm, now);
-        Optional<LocalDateTime> requestedAt = parseSchedule(request.postDate(), request.postTime());
 
         boolean contentChanged = !notice.hasSameContent(
                 request.title(), request.content(), request.linkType(), request.link(), request.imageUrls());
 
         if (!alarm.isWaitingToSend(now)) {
             // 발송 완료 공지의 수정 폼은 일시를 보내지 않는다. 일시가 왔다면 발송 전 폼을 띄운 사이 예약 시각이 지난 것이다.
-            if (requestedAt.isPresent()) {
+            // 파싱 전에 필드가 있는지만 본다. 하나만 오거나 형식이 틀려도 같은 이유(이미 발송됨)로 거절한다.
+            if (Objects.nonNull(request.postDate()) || Objects.nonNull(request.postTime())) {
                 throw new NoticeException(NOTICE_ALREADY_SENT);
             }
             // 발송 후에는 공지 본문만 바꾼다. 이미 나간 푸시 문구(alarms)는 그대로 둔다.
@@ -209,6 +209,7 @@ public class NoticeServiceImpl implements NoticeService {
         }
 
         // 수정 폼이 기존 일시를 그대로 보내도 변경으로 보지 않는다(기존 예약이 예약 가능 시간 밖이어도 그대로 둔다).
+        Optional<LocalDateTime> requestedAt = parseSchedule(request.postDate(), request.postTime());
         boolean scheduleChanged = requestedAt
                 .filter(at -> !at.equals(alarm.getIntendedAt().truncatedTo(ChronoUnit.MINUTES)))
                 .isPresent();
